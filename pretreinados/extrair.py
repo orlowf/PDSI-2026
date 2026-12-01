@@ -1,4 +1,4 @@
-"""Por jogo: obtém o áudio, calcula os atributos do CP3 e os embeddings dos encoders, e só então apaga o WAV.
+"""Por jogo: obtém o áudio, calcula os atributos do CP3 e os embeddings dos encoders, e só então apaga o WAV (ou o guarda, com --manter-wav).
 
 Tudo fica em .cache/pretreinados (NDA do SoccerNet). O registro com tempos e tamanhos vai para
 outputs/pretreinados/extracao.csv. Nada aqui escreve em .cache/checkpoint-3 ou outputs/checkpoint-3.
@@ -11,6 +11,7 @@ import hashlib
 import shutil
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -20,9 +21,10 @@ RAIZ = Path(".cache/pretreinados")
 RAIZ_CP3 = RAIZ / "cp3_atributos"
 RAIZ_EMB = RAIZ / "emb"
 RAIZ_MIDIA = RAIZ / "midia"
+RAIZ_WAV = RAIZ / "wav"
 REGISTRO = Path("outputs/pretreinados/extracao.csv")
 LIVRE_MINIMO = 15 * 10**9
-CAMPOS = ("jogo", "estado", "origem", "s_audio", "s_cp3", "s_encoders", "mb_wav", "mb_cp3", "mb_emb", "motivo")
+CAMPOS = ("jogo", "estado", "origem", "s_audio", "s_espera", "s_cp3", "s_encoders", "mb_wav", "mb_cp3", "mb_emb", "motivo")
 
 
 def caminho_emb(encoder, jogo, numero, raiz=RAIZ_EMB):
@@ -73,52 +75,75 @@ def _gravar_npy(destino, x):
     temporario.replace(destino)
 
 
-def processar_jogo(jogo, encoders, revisao, faixas, raiz_cp3=RAIZ_CP3, raiz_emb=RAIZ_EMB, raiz_midia=RAIZ_MIDIA,
-                   recuperar=False):
-    from cp3.extrair import extrair_tempo, tempo_pronto
+def faltas(jogo, nomes, raiz_cp3=RAIZ_CP3, raiz_emb=RAIZ_EMB):
+    from cp3.extrair import tempo_pronto
+
+    falta_cp3 = [t for t in (1, 2) if not tempo_pronto(Path(raiz_cp3) / jogo.path / str(t))]
+    falta_emb = [(nome, t) for nome in nomes for t in (1, 2) if not emb_pronto(nome, jogo.path, t, raiz_emb)]
+    return falta_cp3, falta_emb
+
+
+def wavs_guardados(jogo, raiz_wav=RAIZ_WAV):
+    """WAVs validados de data/audio (reaproveitados do CP2) ou guardados por este experimento."""
     from executar_checkpoint2_integral import cached_wavs
 
-    linha = dict(jogo=jogo.path)
-    falta_cp3 = [t for t in (1, 2) if not tempo_pronto(Path(raiz_cp3) / jogo.path / str(t))]
-    falta_emb = [(nome, t) for nome in encoders.nomes for t in (1, 2) if not emb_pronto(nome, jogo.path, t, raiz_emb)]
-    if not falta_cp3 and not falta_emb:
-        return dict(linha, estado="ja_existia")
-
-    inicio = time.monotonic()
     wavs = cached_wavs(jogo)
-    baixado = wavs is None
+    if wavs:
+        return wavs
+    guardados = [Path(raiz_wav) / jogo.path / f"{t}.wav" for t in (1, 2)]
+    return guardados if all(w.is_file() for w in guardados) else None
+
+
+def obter_audio(jogo, revisao, faixas, recuperar=False, manter_wav=False, raiz_midia=RAIZ_MIDIA, raiz_wav=RAIZ_WAV):
+    """Devolve (wavs, origem, segundos). Baixado e com manter_wav, o WAV vai para raiz_wav e não é apagado."""
+    inicio = time.monotonic()
+    wavs = wavs_guardados(jogo, raiz_wav)
+    if wavs:
+        return wavs, "local", time.monotonic() - inicio
+    from adquirir_midias_checkpoint2_integral import acquire_game
+
     pasta_baixada = Path(raiz_midia) / "audio" / jogo.path
     try:
-        if baixado:
-            from adquirir_midias_checkpoint2_integral import acquire_game
-
-            wavs = acquire_game(jogo.path, jogo.source, jogo.annotations, Path(raiz_midia), revisao, faixas,
-                                recovery=recuperar)
-        linha.update(origem="baixado" if baixado else "local", s_audio=f"{time.monotonic() - inicio:.1f}",
-                     mb_wav=f"{_mb(wavs):.1f}")
-
-        inicio = time.monotonic()
-        for t in falta_cp3:
-            extrair_tempo(wavs[t - 1], Path(raiz_cp3) / jogo.path / str(t))
-        linha["s_cp3"] = f"{time.monotonic() - inicio:.1f}"
-
-        tempos_enc = {}
-        for t in sorted({t for _, t in falta_emb}):
-            y, sr = sf.read(wavs[t - 1], dtype="float32", always_2d=True)
-            if sr != 16000:
-                raise ValueError(f"Taxa de amostragem {sr} Hz; esperado 16000 Hz.")
-            y = y.mean(axis=1)
-            for nome in [n for n, tt in falta_emb if tt == t]:
-                comeco = time.monotonic()
-                x = encoders.calcular(nome, y)
-                if len(x) != int(len(y) // 16000) or not np.isfinite(x).all():
-                    raise ValueError(f"{nome}: embedding inválido ({x.shape}).")
-                _gravar_npy(caminho_emb(nome, jogo.path, t, raiz_emb), x)
-                tempos_enc[nome] = tempos_enc.get(nome, 0.0) + time.monotonic() - comeco
-        linha["s_encoders"] = ";".join(f"{n}={s:.1f}" for n, s in tempos_enc.items())
-    finally:
-        if baixado:
+        wavs = acquire_game(jogo.path, jogo.source, jogo.annotations, Path(raiz_midia), revisao, faixas,
+                            recovery=recuperar)
+        if manter_wav:
+            destino = Path(raiz_wav) / jogo.path
+            destino.mkdir(parents=True, exist_ok=True)
+            for t, wav in enumerate(wavs, 1):
+                shutil.move(wav, destino / f"{t}.wav")
+                metadados = wav.with_suffix(".json")
+                if metadados.is_file():
+                    shutil.move(metadados, destino / f"{t}.json")
             shutil.rmtree(pasta_baixada, ignore_errors=True)
+            wavs = [destino / f"{t}.wav" for t in (1, 2)]
+    except BaseException:
+        shutil.rmtree(pasta_baixada, ignore_errors=True)
+        raise
+    return wavs, "baixado", time.monotonic() - inicio
+
+
+def processar_audio(jogo, wavs, encoders, falta_cp3, falta_emb, raiz_cp3=RAIZ_CP3, raiz_emb=RAIZ_EMB):
+    from cp3.extrair import extrair_tempo
+
+    linha = dict(jogo=jogo.path, mb_wav=f"{_mb(wavs):.1f}")
+    inicio = time.monotonic()
+    for t in falta_cp3:
+        extrair_tempo(wavs[t - 1], Path(raiz_cp3) / jogo.path / str(t))
+    linha["s_cp3"] = f"{time.monotonic() - inicio:.1f}"
+    tempos_enc = {}
+    for t in sorted({t for _, t in falta_emb}):
+        y, sr = sf.read(wavs[t - 1], dtype="float32", always_2d=True)
+        if sr != 16000:
+            raise ValueError(f"Taxa de amostragem {sr} Hz; esperado 16000 Hz.")
+        y = y.mean(axis=1)
+        for nome in [n for n, tt in falta_emb if tt == t]:
+            comeco = time.monotonic()
+            x = encoders.calcular(nome, y)
+            if len(x) != int(len(y) // 16000) or not np.isfinite(x).all():
+                raise ValueError(f"{nome}: embedding inválido ({x.shape}).")
+            _gravar_npy(caminho_emb(nome, jogo.path, t, raiz_emb), x)
+            tempos_enc[nome] = tempos_enc.get(nome, 0.0) + time.monotonic() - comeco
+    linha["s_encoders"] = ";".join(f"{n}={s:.1f}" for n, s in tempos_enc.items())
     linha["mb_cp3"] = f"{_mb(list((Path(raiz_cp3) / jogo.path).rglob('*'))):.1f}"
     linha["mb_emb"] = f"{_mb([caminho_emb(n, jogo.path, t, raiz_emb) for n in encoders.nomes for t in (1, 2)]):.1f}"
     return dict(linha, estado="pronto")
@@ -163,11 +188,15 @@ def main(argv=None):
     parser.add_argument("--faixas", type=int, default=8)
     parser.add_argument("--recuperar", action="store_true", help="modo de recuperação HQ do CP2")
     parser.add_argument("--teste", action="store_true", help="permite jogos do teste (só na avaliação final)")
+    parser.add_argument("--manter-wav", action="store_true", help="guarda os WAVs baixados em .cache/pretreinados/wav")
+    parser.add_argument("--incluir-teste", action="store_true", help="acrescenta os 100 jogos do teste (exige --teste)")
     parser.add_argument("--registro", type=Path, default=REGISTRO)
     args = parser.parse_args(argv)
 
     divisao = ler_divisao()
     nomes = args.jogos or ordem_treino(divisao)[:args.n]
+    if args.incluir_teste:
+        nomes = nomes + sorted(divisao["teste"])
     proibidos = sorted(set(nomes) & set(divisao["teste"]))
     if proibidos and not args.teste:
         sys.exit(f"{len(proibidos)} jogo(s) do teste pedidos sem --teste; o teste só é aberto no final.")
@@ -176,31 +205,57 @@ def main(argv=None):
         sys.exit(f"Jogos fora da divisão: {fora[:3]}")
     jogos = [catalogo()[j] for j in nomes]
 
-    revisao = None
     encoders = Encoders(args.encoders.split(","))
     shutil.rmtree(RAIZ_MIDIA / "transferencias", ignore_errors=True)
+    pendentes = []
     for jogo in jogos:
-        RAIZ.mkdir(parents=True, exist_ok=True)
-        livre = shutil.disk_usage(RAIZ).free
-        if livre < LIVRE_MINIMO:
-            _registrar(args.registro, dict(jogo=jogo.path, estado="parado", motivo=f"disco com {livre / 1e9:.1f} GB"))
-            return 1
-        try:
-            from executar_checkpoint2_integral import cached_wavs
+        falta_cp3, falta_emb = faltas(jogo, encoders.nomes)
+        if falta_cp3 or falta_emb:
+            pendentes.append((jogo, falta_cp3, falta_emb))
+        else:
+            _registrar(args.registro, dict(jogo=jogo.path, estado="ja_existia"))
+    print(f"{len(pendentes)} de {len(jogos)} jogos a processar", flush=True)
+    revisao = None
+    if any(wavs_guardados(jogo) is None for jogo, *_ in pendentes):
+        from adquirir_midias_checkpoint2_integral import resolve_revision
 
-            if revisao is None and cached_wavs(jogo) is None:
-                from adquirir_midias_checkpoint2_integral import resolve_revision
+        revisao = resolve_revision()
 
-                revisao = resolve_revision()
-            linha = processar_jogo(jogo, encoders, revisao, args.faixas, recuperar=args.recuperar)
-        except Exception as exc:  # um jogo ruim não interrompe a fila
-            linha = dict(jogo=jogo.path, estado="falha", motivo=f"{type(exc).__name__}: {str(exc)[:300]}")
-            if type(exc).__name__ == "AccessError":
-                _registrar(args.registro, dict(linha, estado="parado"))
+    def obter(jogo):
+        return obter_audio(jogo, revisao, args.faixas, args.recuperar, args.manter_wav)
+
+    # um download à frente: a rede trabalha enquanto a GPU processa o jogo atual
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        futuro = executor.submit(obter, pendentes[0][0]) if pendentes else None
+        for i, (jogo, falta_cp3, falta_emb) in enumerate(pendentes):
+            livre = shutil.disk_usage(RAIZ).free
+            if livre < LIVRE_MINIMO:
+                _registrar(args.registro, dict(jogo=jogo.path, estado="parado", motivo=f"disco com {livre / 1e9:.1f} GB"))
+                futuro.cancel()
                 return 1
-        _registrar(args.registro, linha)
-        print(f"{linha['estado']:10s} {linha.get('s_audio', '-'):>7s}s áudio {linha.get('s_cp3', '-'):>6s}s cp3 "
-              f"{linha.get('s_encoders', '-')}  {jogo.path}", flush=True)
+            espera = time.monotonic()
+            try:
+                wavs, origem, s_audio = futuro.result()
+            except Exception as exc:
+                wavs, erro = None, exc
+            espera = time.monotonic() - espera
+            futuro = executor.submit(obter, pendentes[i + 1][0]) if i + 1 < len(pendentes) else None
+            try:
+                if wavs is None:
+                    raise erro
+                linha = processar_audio(jogo, wavs, encoders, falta_cp3, falta_emb)
+                linha.update(origem=origem, s_audio=f"{s_audio:.1f}", s_espera=f"{espera:.1f}")
+            except Exception as exc:  # um jogo ruim não interrompe a fila
+                linha = dict(jogo=jogo.path, estado="falha", motivo=f"{type(exc).__name__}: {str(exc)[:300]}")
+                if type(exc).__name__ == "AccessError":
+                    _registrar(args.registro, dict(linha, estado="parado"))
+                    if futuro:
+                        futuro.cancel()
+                    return 1
+            _registrar(args.registro, linha)
+            print(f"{i + 1}/{len(pendentes)} {linha['estado']:7s} áudio {linha.get('s_audio', '-')}s "
+                  f"(espera {linha.get('s_espera', '-')}s) cp3 {linha.get('s_cp3', '-')}s "
+                  f"{linha.get('s_encoders', '-')}  {jogo.path}", flush=True)
     return 0
 
 
