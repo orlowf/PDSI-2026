@@ -1,0 +1,4 @@
+metodo,ponto,alertas,acertos,anotados,precisao,revocacao,f1,alertas_por_tempo,recall_expulsao,n_expulsao,recall_finalizacao no alvo,n_finalizacao no alvo,recall_finalizacao para fora,n_finalizacao para fora,recall_gol,n_gol,recall_penalti,n_penalti
+gradient boosting (CP3),melhor F1,207,70,146,0.33816425120772947,0.4794520547945205,0.39660056657223797,20.7,1.0,1,0.46875,64,0.41818181818181815,55,0.6363636363636364,22,0.5,4
+cabeca_panns,melhor F1,135,56,146,0.4148148148148148,0.3835616438356164,0.398576512455516,13.5,1.0,1,0.3125,64,0.3090909090909091,55,0.7272727272727273,22,0.5,4
+cabeca_panns,mesmo nº de alertas do GB,207,65,146,0.3140096618357488,0.4452054794520548,0.36827195467422097,20.7,1.0,1,0.375,64,0.38181818181818183,55,0.7727272727272727,22,0.5,4

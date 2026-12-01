@@ -1,0 +1,11 @@
+{
+ "dobras": {
+  "europe_uefa-champions-league/2014-2015/2015-03-11 - 22-45 Bayern Munich 7 - 0 Shakhtar Donetsk": 0,
+  "germany_bundesliga/2015-2016/2015-10-04 - 18-30 Bayern Munich 5 - 1 Dortmund": 1,
+  "italy_serie-a/2016-2017/2017-03-12 - 22-45 Palermo 0 - 3 AS Roma": 2,
+  "italy_serie-a/2016-2017/2017-04-02 - 21-45 Napoli 1 - 1 Juventus": 3,
+  "spain_laliga/2015-2016/2016-03-20 - 22-30 Real Madrid 4 - 0 Sevilla": 4
+ },
+ "modo": "jogo",
+ "encoder": "wavlm"
+}

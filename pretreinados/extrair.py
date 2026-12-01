@@ -52,6 +52,12 @@ class Encoders:
             if nome not in self._modelos:
                 self._modelos[nome] = panns.carregar(dispositivo=self.dispositivo)
             return panns.embeddings(self._modelos[nome], y, dispositivo=self.dispositivo)
+        if nome in ("ast", "wavlm"):
+            from pretreinados.hf_encoders import EncoderAST, EncoderWavLM
+
+            if nome not in self._modelos:
+                self._modelos[nome] = (EncoderAST if nome == "ast" else EncoderWavLM)(self.dispositivo)
+            return self._modelos[nome](y)
         raise ValueError(f"Encoder desconhecido: {nome}")
 
 

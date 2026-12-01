@@ -1,0 +1,66 @@
+{
+ "jogos": [
+  "spain_laliga/2015-2016/2016-03-20 - 22-30 Real Madrid 4 - 0 Sevilla",
+  "italy_serie-a/2016-2017/2017-04-02 - 21-45 Napoli 1 - 1 Juventus"
+ ],
+ "s_extracao_total": 24.7,
+ "cabeca": {
+  "s_treino_2_ajustes": 51.8,
+  "percentil": 98,
+  "d": 10,
+  "acertos": 18,
+  "alertas": 56,
+  "anotados": 60,
+  "precisao": 0.32142857142857145,
+  "revocacao": 0.3,
+  "f1": 0.3103448275862069,
+  "por_classe": {
+   "finalizacao no alvo": [
+    10,
+    29
+   ],
+   "gol": [
+    5,
+    6
+   ],
+   "finalizacao para fora": [
+    2,
+    23
+   ],
+   "penalti": [
+    1,
+    2
+   ]
+  },
+  "epocas_ultimo_ajuste": 7
+ },
+ "classico": {
+  "s_treino_2_ajustes": 1.9,
+  "percentil": 99,
+  "d": 10,
+  "acertos": 18,
+  "alertas": 46,
+  "anotados": 60,
+  "precisao": 0.391304347826087,
+  "revocacao": 0.3,
+  "f1": 0.33962264150943394,
+  "por_classe": {
+   "finalizacao no alvo": [
+    9,
+    29
+   ],
+   "gol": [
+    5,
+    6
+   ],
+   "finalizacao para fora": [
+    3,
+    23
+   ],
+   "penalti": [
+    1,
+    2
+   ]
+  }
+ }
+}
