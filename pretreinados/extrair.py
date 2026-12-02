@@ -60,6 +60,12 @@ class Encoders:
             if nome not in self._modelos:
                 self._modelos[nome] = (EncoderAST if nome == "ast" else EncoderWavLM)(self.dispositivo)
             return self._modelos[nome](y)
+        if nome.startswith("whisper_"):
+            from pretreinados.hf_encoders import EncoderWhisper
+
+            if nome not in self._modelos:
+                self._modelos[nome] = EncoderWhisper(nome, self.dispositivo)
+            return self._modelos[nome](y)
         raise ValueError(f"Encoder desconhecido: {nome}")
 
 

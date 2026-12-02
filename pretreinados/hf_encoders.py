@@ -60,6 +60,46 @@ class EncoderAST:
         return _media(soma, contagem)
 
 
+WHISPER = {"whisper_small": "openai/whisper-small", "whisper_medium": "openai/whisper-medium",
+           "whisper_large": "openai/whisper-large-v3"}
+
+
+class EncoderWhisper:
+    """Só o encoder do Whisper (nada é transcrito). Entrada fixa de 30 s: blocos de 26 s com 2 s de margem."""
+
+    BLOCO_S = 26
+    MARGEM_S = 2
+    LOTE = 8
+
+    def __init__(self, nome, dispositivo="cuda"):
+        from transformers import WhisperFeatureExtractor, WhisperModel
+
+        self.extrator = WhisperFeatureExtractor.from_pretrained(WHISPER[nome])
+        modelo = WhisperModel.from_pretrained(WHISPER[nome], torch_dtype=torch.float16)
+        self.encoder = modelo.get_encoder().to(dispositivo).eval()
+        del modelo
+        self.dispositivo = dispositivo
+
+    @torch.no_grad()
+    def __call__(self, y):
+        n = int(len(y) // SR)
+        soma, contagem = np.zeros((n, self.encoder.config.d_model)), np.zeros(n)
+        comecos = list(range(0, n, self.BLOCO_S))
+        for k in range(0, len(comecos), self.LOTE):
+            grupo = comecos[k:k + self.LOTE]
+            inicios = [max(0, (c - self.MARGEM_S) * SR) for c in grupo]
+            trechos = [y[a:a + 30 * SR] for a in inicios]
+            x = self.extrator(trechos, sampling_rate=SR, return_tensors="pt", device=self.dispositivo)["input_features"]
+            saidas = self.encoder(x.to(self.dispositivo, torch.float16), output_hidden_states=True).hidden_states[1:]
+            h = torch.stack(saidas).float().mean(dim=0).cpu().numpy()  # (lote, 1500, d): 20 ms por quadro
+            for c, a, trecho, valores in zip(grupo, inicios, trechos, h):
+                tempos = a / SR + (np.arange(len(valores)) + 0.5) * 0.02
+                segundos = np.floor(tempos).astype(int)
+                dentro = (segundos >= c) & (segundos < c + self.BLOCO_S) & (tempos < (a + len(trecho)) / SR)
+                _acumular(soma, contagem, segundos[dentro], valores[dentro])
+        return _media(soma, contagem)
+
+
 class EncoderWavLM:
     BLOCO_S = 20
     MARGEM_S = 2
