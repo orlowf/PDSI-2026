@@ -66,6 +66,12 @@ class Encoders:
             if nome not in self._modelos:
                 self._modelos[nome] = EncoderWhisper(nome, self.dispositivo)
             return self._modelos[nome](y)
+        if nome in ("emotion2vec", "dasheng"):
+            from pretreinados.novos_encoders import EncoderDasheng, EncoderEmotion2vec
+
+            if nome not in self._modelos:
+                self._modelos[nome] = (EncoderEmotion2vec if nome == "emotion2vec" else EncoderDasheng)(self.dispositivo)
+            return self._modelos[nome](y)
         raise ValueError(f"Encoder desconhecido: {nome}")
 
 
