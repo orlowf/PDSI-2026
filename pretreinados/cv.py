@@ -63,7 +63,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     divisao = ler_divisao()
-    jogos = args.jogos or [j for j in divisao["treino"] if all(emb_pronto(args.encoder, j, t) for t in (1, 2))]
+    jogos = args.jogos or [j for j in divisao["treino"] if all(emb_pronto(e, j, t) for e in args.encoder.split("+") for t in (1, 2))]
     if set(jogos) & set(divisao["teste"]):
         raise SystemExit("Jogos do teste não entram na validação cruzada.")
     dobras = _dobras(jogos, divisao, args.dobras)

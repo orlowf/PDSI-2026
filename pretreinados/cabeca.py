@@ -40,7 +40,10 @@ def carregar_tempo_emb(encoder, jogo, numero, raiz_emb, anotacoes=None):
     from pretreinados.extrair import caminho_emb
 
     anotacoes = anotacoes if anotacoes is not None else anotacoes_soccernet()
-    emb = np.load(caminho_emb(encoder, jogo, numero, raiz_emb))
+    # "a+b" concatena os embeddings de dois encoders (mesmo passo de 1 s)
+    partes = [np.load(caminho_emb(nome, jogo, numero, raiz_emb)) for nome in encoder.split("+")]
+    n = min(len(x) for x in partes)
+    emb = partes[0] if len(partes) == 1 else np.concatenate([x[:n] for x in partes], axis=1)
     eventos = eventos_alvo(anotacoes, _origem(anotacoes, jogo, numero), jogo, numero)
     return TempoEmb(jogo, numero, emb, eventos)
 

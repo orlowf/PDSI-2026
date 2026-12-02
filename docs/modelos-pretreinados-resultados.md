@@ -2,23 +2,48 @@
 
 Branch `modelos-pretreinados`. O design do CP3 proíbe modelos pré-treinados; este experimento é à parte e não altera `cp3/` nem `outputs/checkpoint-3/`.
 
-## Montagem
+## Resultado principal (dobras oficiais do CP3: 393 jogos de treino, 100 de teste)
 
-- Encoders congelados, um vetor por segundo de áudio a 16 kHz (`pretreinados/panns.py`, `pretreinados/hf_encoders.py`):
-  - **PANNs CNN14 16 kHz** (Zenodo 3987831, MD5 conferido): embedding `fc1` de 2048 dimensões numa janela de 2 s centrada em cada segundo.
-  - **AST** (`MIT/ast-finetuned-audioset-10-10-0.4593`): tokens de patch de janelas de 10,24 s a cada 5 s, médias na frequência e por segundo (768 dimensões).
-  - **WavLM** (`microsoft/wavlm-base-plus`): média das 12 camadas Transformer, depois média por segundo (768 dimensões).
-- Cabeça temporal (`pretreinados/cabeca.py`): duas convoluções 1D residuais e um Transformer de 2 camadas (d = 192), sobre 2 min de contexto. Usa o alvo gaussiano do CP3 e a BCE com peso positivo do CP3, com parada antecipada pela perda num jogo de validação separado. Na inferência, janelas de 2 min a cada 30 s combinadas com peso de Hann.
-- Pós-processamento e avaliação do CP3: suavização de 2 s, picos acima de um percentil por tempo, supressão a *d* s e pareamento um a um com ±15 s (`measure` do CP2). σ ∈ {2, 4, 6}, percentil e *d* escolhidos pelo F1 fora da dobra. Como o passo é de 1 s, e não de 0,5 s, a grade de percentis da cabeça vai de 90 a 99,5.
-- Comparação: o gradient boosting do CP3 (`cp3.classico`), retreinado e avaliado nos mesmos jogos e nas mesmas dobras, com o seu procedimento original.
+Teste, 100 jogos e 2 479 lances. **Avaliação posterior à primeira:** o teste do CP3 já tinha sido aberto. O gradient boosting, o PANNs e o WavLM foram avaliados numa 2ª abertura; o Whisper, a cabeça concatenada e a combinação, numa 3ª. As configurações foram todas escolhidas só fora da dobra, no treino. Fonte: `outputs/pretreinados/treino393/teste/metricas.csv` e `teste_combinacao/metricas.csv`.
 
-## Dados usados (limitação principal)
+| Modelo | Alertas | Acertos | Precisão | Recall | F1 teste | F1 fora da dobra |
+|---|---:|---:|---:|---:|---:|---:|
+| Gradient boosting (CP3, retreinado aqui) | 2 019 | 1 147 | 56,8% | 46,3% | 0,510 | 0,510 |
+| PANNs + cabeça | 2 568 | 1 307 | 50,9% | 52,7% | 0,518 | 0,521 |
+| WavLM + cabeça | 2 377 | 1 417 | 59,6% | 57,2% | 0,584 | 0,581 |
+| Whisper large-v3 (só encoder) + cabeça | 2 271 | 1 454 | 64,0% | 58,7% | 0,612 | 0,602 |
+| Whisper + WavLM concatenados + cabeça | 2 264 | 1 406 | 62,1% | 56,7% | 0,593 | 0,587 |
+| **Combinação 0,75 Whisper + 0,25 WavLM** | 2 236 | 1 444 | 64,6% | 58,2% | **0,613** | 0,608 |
+
+Com o mesmo número de alertas do gradient boosting em cada tempo (2 019), a combinação acerta 1 328 lances (precisão 65,8%, recall 53,6%, F1 0,590), e o gradient boosting 1 147.
+
+Recall por classe no teste, no ponto de melhor F1:
+
+| Classe (lances) | Gradient boosting | WavLM | Whisper | Combinação |
+|---|---:|---:|---:|---:|
+| Gol (343) | 89% | 83% | 77% | 79% |
+| Finalização no alvo (1 092) | 38% | 49% | 52% | 50% |
+| Finalização para fora (1 003) | 41% | 58% | 61% | 60% |
+| Pênalti (31) | 26% | 29% | 39% | 39% |
+| Expulsão (10) | 40% | 20% | 30% | 30% |
+
+### Leitura
+
+- **Os encoders de fala dão o maior ganho.** Whisper e WavLM sobem o F1 de 0,51 para ~0,58–0,61. O PANNs, treinado com sons em geral, quase empata com o gradient boosting. O sinal mais útil é a voz do narrador.
+- **O ganho vem das finalizações.** O recall de finalização para fora sobe de 41% para ~60%, e o de finalização no alvo de 38% para ~50%. Em gol, o gradient boosting continua melhor (89% contra 77–79%).
+- **A combinação não acrescenta nada no teste.** Fora da dobra ela ganhou 0,006 do Whisper sozinho; no teste, 0,001. O gradient boosting recebeu peso 0 na escolha.
+- **Sem sinal de vazamento.** O F1 do teste fica a ±0,01 do F1 fora da dobra em todos os modelos. O gradient boosting reproduz o teste do CP3 (2 020 alertas e 1 140 acertos, F1 0,507). Os 393 jogos de treino são os mesmos do CP3, sem intersecção com o teste.
+- Fine-tuning dos encoders não foi feito.
+
+## Rodada inicial com 5 jogos locais (antes do acesso ao SoccerNet)
+
+### Dados usados
 
 A conta do Hugging Face desta máquina não tem acesso ao `SoccerNet/SoccerNet_raw_HQ`. Por isso só foram usados os **5 jogos de treino** cujo áudio já estava em `data/audio` (10 tempos, 146 lances-alvo). Os 7 jogos de teste com áudio local não foram tocados.
 
 Os 5 jogos caem todos na dobra 4 da divisão do CP3. A validação cruzada foi então feita **com uma dobra por jogo**: cada modelo treina em 3 jogos, para no 4º e prevê o 5º. Continua separada por jogo, mas não usa as dobras de `divisao.json`.
 
-## Resultados fora da dobra (5 jogos de treino, 146 lances)
+### Resultados fora da dobra (5 jogos de treino, 146 lances)
 
 `outputs/pretreinados/locais5/resumo_*.csv`
 
@@ -55,7 +80,9 @@ Recall por classe no ponto de melhor F1:
 | Atributos do CP3 (log-mel e quadros) | 5–9 s |
 | PANNs CNN14 | 4–5 s |
 | AST | ~94 s |
-| WavLM | ~46 s |
+| WavLM (fp32) | ~46 s |
+| Whisper large-v3, só encoder (fp16) | ~33 s |
+| Download e validação do áudio | ~50 s (recuperação HQ: 5–11 min) |
 
 Espaço por jogo: 39 MB de atributos do CP3; embeddings de 22 MB (PANNs) e 8 MB (AST e WavLM). A validação cruzada (3 σ × 5 dobras) leva ~7 min por encoder.
 
