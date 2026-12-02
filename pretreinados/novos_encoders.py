@@ -1,6 +1,7 @@
 """Encoders congelados da rodada de 02/12: emotion2vec+ large (emoção na fala) e Dasheng 0.6B (áudio geral).
 
-Os dois saem num vetor por segundo, como os demais, em blocos de 20 s com 2 s de margem de cada lado.
+Os dois saem num vetor por segundo, como os demais, em blocos de 20 s com 2 s de margem de cada lado, com
+autocast bf16 na GPU (em fp32 a GPU ficava em 98% com ~43 s por jogo só no emotion2vec).
 
 emotion2vec+ large: data2vec treinado para emoção na fala (pacote funasr, instalado sem dependências); a
 saída do último bloco, 50 quadros/s e 1024 dimensões. Cada bloco é normalizado (layer norm da onda), como no
@@ -60,7 +61,9 @@ class EncoderEmotion2vec:
     def _quadros(self, trecho):
         x = torch.from_numpy(np.ascontiguousarray(trecho)).to(self.dispositivo).float()
         x = F.layer_norm(x, x.shape).view(1, -1)
-        return self.modelo.extract_features(x, padding_mask=None)["x"][0].float().cpu().numpy()
+        with torch.autocast("cuda", dtype=torch.bfloat16, enabled=self.dispositivo == "cuda"):
+            h = self.modelo.extract_features(x, padding_mask=None)["x"][0]
+        return h.float().cpu().numpy()
 
     def __call__(self, y):
         return _por_segundo(y, self._quadros, self.d)
@@ -163,7 +166,9 @@ class EncoderDasheng:
     @torch.no_grad()
     def _quadros(self, trecho):
         x = torch.from_numpy(np.ascontiguousarray(trecho)).to(self.dispositivo).float().view(1, -1)
-        return self.modelo(x)[0].float().cpu().numpy()
+        with torch.autocast("cuda", dtype=torch.bfloat16, enabled=self.dispositivo == "cuda"):
+            h = self.modelo(x)[0]
+        return h.float().cpu().numpy()
 
     def __call__(self, y):
         return _por_segundo(y, self._quadros, self.d)
