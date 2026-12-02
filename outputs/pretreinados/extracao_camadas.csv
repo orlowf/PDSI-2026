@@ -1,0 +1,12 @@
+jogo,estado,origem,s_audio,s_espera,s_cp3,s_encoders,mb_wav,mb_cp3,mb_emb,motivo
+italy_serie-a/2016-2017/2017-04-24 - 21-45 Pescara 1 - 4 AS Roma,pronto,local,0.0,0.0,0.0,whisper_large_g4=91.7,174.1,39.2,55.7,
+italy_serie-a/2016-2017/2017-04-24 - 21-45 Pescara 1 - 4 AS Roma,ja_existia,,,,,,,,,
+europe_uefa-champions-league/2014-2015/2015-03-10 - 22-45 FC Porto 4 - 0 Basel,pronto,local,0.0,0.0,0.0,whisper_large_g4=91.5,176.0,39.6,56.3,
+europe_uefa-champions-league/2015-2016/2015-09-16 - 21-45 Bayer Leverkusen 4 - 1 BATE,pronto,local,0.0,0.0,0.0,whisper_large_g4=86.9,173.2,39.0,55.4,
+italy_serie-a/2016-2017/2017-04-24 - 21-45 Pescara 1 - 4 AS Roma,ja_existia,,,,,,,,,
+italy_serie-a/2016-2017/2017-04-24 - 21-45 Pescara 1 - 4 AS Roma,ja_existia,,,,,,,,,
+europe_uefa-champions-league/2014-2015/2015-03-10 - 22-45 FC Porto 4 - 0 Basel,ja_existia,,,,,,,,,
+europe_uefa-champions-league/2015-2016/2015-09-16 - 21-45 Bayer Leverkusen 4 - 1 BATE,ja_existia,,,,,,,,,
+europe_uefa-champions-league/2016-2017/2016-10-19 - 21-45 Barcelona 4 - 0 Manchester City,pronto,local,0.0,0.0,0.0,whisper_large_g4=19.7,179.6,40.4,57.5,
+europe_uefa-champions-league/2016-2017/2017-04-18 - 21-45 Real Madrid 4 - 2 Bayern Munich,pronto,local,0.0,0.0,0.0,whisper_large_g4=29.2,172.8,38.9,55.3,
+germany_bundesliga/2016-2017/2016-10-14 - 21-30 Dortmund 1 - 1 Hertha Berlin,pronto,local,0.0,0.0,0.0,whisper_large_g4=30.0,179.6,40.4,57.5,

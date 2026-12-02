@@ -14,9 +14,16 @@ WAVLM = "microsoft/wavlm-base-plus"
 
 
 def _acumular(soma, contagem, segundos, valores):
+    """Soma os valores de cada segundo. reduceat em vez de np.add.at, que é ~18× mais lento com 5 120 colunas."""
     validos = (segundos >= 0) & (segundos < len(soma))
-    np.add.at(soma, segundos[validos], valores[validos])
-    np.add.at(contagem, segundos[validos], 1)
+    segundos, valores = segundos[validos], valores[validos]
+    if not len(segundos):
+        return
+    ordem = np.argsort(segundos, kind="stable")
+    segundos, valores = segundos[ordem], valores[ordem]
+    unicos, inicios = np.unique(segundos, return_index=True)
+    soma[unicos] += np.add.reduceat(valores, inicios, axis=0)
+    contagem[unicos] += np.diff(np.append(inicios, len(segundos)))
 
 
 def _media(soma, contagem):
@@ -65,7 +72,11 @@ WHISPER = {"whisper_small": "openai/whisper-small", "whisper_medium": "openai/wh
 
 
 class EncoderWhisper:
-    """Só o encoder do Whisper (nada é transcrito). Entrada fixa de 30 s: blocos de 26 s com 2 s de margem."""
+    """Só o encoder do Whisper (nada é transcrito). Entrada fixa de 30 s: blocos de 26 s com 2 s de margem.
+
+    Sufixo _gN (ex.: whisper_large_g4): em vez da média de todas as camadas, guarda a média de cada um de N blocos
+    consecutivos de camadas, concatenadas (N × d por segundo). A média dos N blocos é o embedding sem sufixo.
+    """
 
     BLOCO_S = 26
     MARGEM_S = 2
@@ -74,8 +85,10 @@ class EncoderWhisper:
     def __init__(self, nome, dispositivo="cuda"):
         from transformers import WhisperFeatureExtractor, WhisperModel
 
-        self.extrator = WhisperFeatureExtractor.from_pretrained(WHISPER[nome])
-        modelo = WhisperModel.from_pretrained(WHISPER[nome], torch_dtype=torch.float16)
+        base, _, grupos = nome.partition("_g")
+        self.grupos = int(grupos or 1)
+        self.extrator = WhisperFeatureExtractor.from_pretrained(WHISPER[base])
+        modelo = WhisperModel.from_pretrained(WHISPER[base], torch_dtype=torch.float16)
         self.encoder = modelo.get_encoder().to(dispositivo).eval()
         del modelo
         self.dispositivo = dispositivo
@@ -83,7 +96,7 @@ class EncoderWhisper:
     @torch.no_grad()
     def __call__(self, y):
         n = int(len(y) // SR)
-        soma, contagem = np.zeros((n, self.encoder.config.d_model)), np.zeros(n)
+        soma, contagem = np.zeros((n, self.grupos * self.encoder.config.d_model)), np.zeros(n)
         comecos = list(range(0, n, self.BLOCO_S))
         for k in range(0, len(comecos), self.LOTE):
             grupo = comecos[k:k + self.LOTE]
@@ -91,7 +104,9 @@ class EncoderWhisper:
             trechos = [y[a:a + 30 * SR] for a in inicios]
             x = self.extrator(trechos, sampling_rate=SR, return_tensors="pt", device=self.dispositivo)["input_features"]
             saidas = self.encoder(x.to(self.dispositivo, torch.float16), output_hidden_states=True).hidden_states[1:]
-            h = torch.stack(saidas).float().mean(dim=0).cpu().numpy()  # (lote, 1500, d): 20 ms por quadro
+            camadas = torch.stack(saidas)  # (camadas, lote, 1500, d): 20 ms por quadro
+            blocos = camadas.reshape(self.grupos, -1, *camadas.shape[1:]).float().mean(dim=1)  # (N, lote, 1500, d)
+            h = blocos.permute(1, 2, 0, 3).reshape(*blocos.shape[1:3], -1).cpu().numpy()  # (lote, 1500, N × d)
             for c, a, trecho, valores in zip(grupo, inicios, trechos, h):
                 tempos = a / SR + (np.arange(len(valores)) + 0.5) * 0.02
                 segundos = np.floor(tempos).astype(int)

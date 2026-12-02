@@ -52,7 +52,7 @@ def main(argv=None):
     from cp3.conjunto import PASSO_S as PASSO_CP3, carregar_tempo
     from cp3.cv import caminho_oof, escolher_operacao as escolher_cp3, rodar_cv
     from cp3.divisao import ler_divisao
-    from pretreinados.cabeca import PASSO_S, CabecaTemporal, carregar_tempo_emb, escolher_operacao
+    from pretreinados.cabeca import PASSO_S, CabecaTemporal, carregar_tempo_emb, escolher_operacao, nome_modelo
     from pretreinados.extrair import RAIZ, RAIZ_CP3, RAIZ_EMB, emb_pronto
 
     parser = argparse.ArgumentParser(description=__doc__)
@@ -60,27 +60,36 @@ def main(argv=None):
     parser.add_argument("--encoder", default="panns")
     parser.add_argument("--jogos", nargs="+", help="padrão: todos os jogos de treino com embeddings prontos")
     parser.add_argument("--dobras", choices=("divisao", "jogo"), default="divisao")
+    parser.add_argument("--auxiliares", action="store_true", help="alvos auxiliares: classes e demais eventos")
+    parser.add_argument("--sementes", type=int, default=1, help="média de N cabeças com sementes diferentes")
+    parser.add_argument("--ponderar", type=int, default=1,
+                        help="N blocos de camadas na entrada: a cabeça aprende um peso por bloco")
     args = parser.parse_args(argv)
 
     divisao = ler_divisao()
-    jogos = args.jogos or [j for j in divisao["treino"] if all(emb_pronto(e, j, t) for e in args.encoder.split("+") for t in (1, 2))]
+    jogos = args.jogos or [j for j in divisao["treino"] if all(emb_pronto(e.partition("@")[0], j, t) for e in args.encoder.split("+") if e != "cp3"
+                                                        for t in (1, 2))]
     if set(jogos) & set(divisao["teste"]):
         raise SystemExit("Jogos do teste não entram na validação cruzada.")
     dobras = _dobras(jogos, divisao, args.dobras)
     raiz = RAIZ / "cv" / args.experimento
     saida = SAIDA / args.experimento
     saida.mkdir(parents=True, exist_ok=True)
-    (saida / "jogos.json").write_text(json.dumps(dict(dobras=dobras, modo=args.dobras, encoder=args.encoder),
-                                                 ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    # jogos.json entra no hash da trava do teste: só é reescrito se os jogos ou as dobras mudarem
+    arquivo_jogos = saida / "jogos.json"
+    anterior = json.loads(arquivo_jogos.read_text(encoding="utf-8")) if arquivo_jogos.is_file() else {}
+    if (anterior.get("dobras"), anterior.get("modo")) != (dobras, args.dobras):
+        arquivo_jogos.write_text(json.dumps(dict(dobras=dobras, modo=args.dobras, encoder=args.encoder),
+                                            ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(f"{len(jogos)} jogos, {len(set(dobras.values()))} dobras ({args.dobras})", flush=True)
 
     tempos_cp3 = [carregar_tempo(j, n, raiz=RAIZ_CP3) for j in jogos for n in (1, 2)]
     rodar_cv("classico", Classico(cache=RAIZ / "classico_atrib"), tempos_cp3, dobras, raiz=raiz)
     escolha_gb = escolher_cp3("classico", tempos_cp3, raiz=raiz, saida=saida)
 
-    nome = f"cabeca_{args.encoder}"
+    nome = nome_modelo(args.encoder, args.auxiliares, args.sementes, args.ponderar)
     tempos_emb = [carregar_tempo_emb(args.encoder, j, n, RAIZ_EMB) for j in jogos for n in (1, 2)]
-    rodar_cv(nome, CabecaTemporal(), tempos_emb, dobras, raiz=raiz)
+    rodar_cv(nome, CabecaTemporal(auxiliares=args.auxiliares, sementes=args.sementes, grupos=args.ponderar), tempos_emb, dobras, raiz=raiz)
     escolha_cab = escolher_operacao(nome, tempos_emb, PASSO_S,
                                     lambda s, t: caminho_oof(raiz, nome, s, t.jogo, t.numero), saida)
 
@@ -93,7 +102,7 @@ def main(argv=None):
               _linha(nome, "melhor F1", prev_cab),
               _linha(nome, "mesmo nº de alertas do GB", _previsoes(tempos_emb, curvas_cab, PASSO_S, escolha_cab, k_gb))]
     campos = list(dict.fromkeys(c for linha in linhas for c in linha))
-    with (saida / f"resumo_{args.encoder}.csv").open("w", newline="", encoding="utf-8") as stream:
+    with (saida / f"resumo_{nome.removeprefix('cabeca_')}.csv").open("w", newline="", encoding="utf-8") as stream:
         writer = csv.DictWriter(stream, fieldnames=campos)
         writer.writeheader()
         writer.writerows(linhas)
