@@ -35,6 +35,24 @@ Recall por classe no teste, no ponto de melhor F1:
 - **Sem sinal de vazamento.** O F1 do teste fica a ±0,01 do F1 fora da dobra em todos os modelos. O gradient boosting reproduz o teste do CP3 (2 020 alertas e 1 140 acertos, F1 0,507). Os 393 jogos de treino são os mesmos do CP3, sem intersecção com o teste.
 - Fine-tuning dos encoders não foi feito.
 
+## Depois do teste: só fora da dobra (393 jogos de treino)
+
+Nada aqui foi medido no teste. Fonte: `outputs/pretreinados/treino393/resumo_<encoder>.csv`, ponto de melhor F1.
+
+| Variação | Precisão | Recall | Recall de gol | F1 |
+|---|---:|---:|---:|---:|
+| Gradient boosting (CP3) | 57,4% | 45,9% | 86,7% | 0,510 |
+| Whisper (a configuração do teste) | 61,9% | 58,6% | 76,5% | 0,602 |
+| Whisper, 3 sementes | 64,7% | 58,2% | | 0,613 |
+| Whisper, camadas em 4 blocos | 67,2% | 55,7% | | 0,609 |
+| **Whisper, 4 blocos + 3 sementes** | 64,9% | 59,3% | 76,9% | **0,620** |
+| Dasheng 0.6B (sons em geral) | 63,7% | 59,3% | 81,5% | 0,614 |
+| emotion2vec+ large (emoção na fala) | 31,0% | 40,8% | 56,0% | 0,353 |
+| Whisper + Dasheng concatenados | 64,3% | 57,9% | 84,5% | 0,609 |
+| Whisper + emotion2vec concatenados | 60,9% | 53,8% | 72,4% | 0,572 |
+
+O Dasheng, de sons em geral, empata com o Whisper na configuração básica e acha mais gols. Isso enfraquece a leitura de que "fala é o que importa" (acima): o PANNs perde por ser menor, não por ser de sons gerais. O emotion2vec sozinho fica abaixo do gradient boosting. Juntar dois encoders não ganhou de cada um sozinho. Encerramos aqui; o teste não foi aberto uma quarta vez.
+
 ## Rodada inicial com 5 jogos locais (antes do acesso ao SoccerNet)
 
 ### Dados usados
